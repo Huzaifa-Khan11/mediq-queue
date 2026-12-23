@@ -25,7 +25,7 @@ function getRegisteredStaff() {
 
 export function getAuthUser() {
     try {
-        const raw = localStorage.getItem(AUTH_KEY);
+        const raw = sessionStorage.getItem(AUTH_KEY);
         return raw ? JSON.parse(raw) : null;
     } catch {
         return null;
@@ -69,7 +69,7 @@ export function registerUser({ fullName, email, password, role, desk }) {
         email: cleanEmail,
         desk: role === 'Clinic Admin' ? 'Admin Panel' : desk || 'Desk 1',
     };
-    localStorage.setItem(AUTH_KEY, JSON.stringify(sessionUser));
+    sessionStorage.setItem(AUTH_KEY, JSON.stringify(sessionUser));
 
     return { ok: true, user: sessionUser };
 }
@@ -86,7 +86,7 @@ export function loginUser({ email, password, desk }) {
             email: demoMatch.email,
             desk: demoMatch.role === 'Clinic Admin' ? 'Admin Panel' : desk || 'Desk 1',
         };
-        localStorage.setItem(AUTH_KEY, JSON.stringify(user));
+        sessionStorage.setItem(AUTH_KEY, JSON.stringify(user));
         return { ok: true, user };
     }
 
@@ -99,7 +99,7 @@ export function loginUser({ email, password, desk }) {
             email: staffMatch.email,
             desk: staffMatch.role === 'Clinic Admin' ? 'Admin Panel' : desk || 'Desk 1',
         };
-        localStorage.setItem(AUTH_KEY, JSON.stringify(user));
+        sessionStorage.setItem(AUTH_KEY, JSON.stringify(user));
         return { ok: true, user };
     }
 
@@ -110,5 +110,5 @@ export function loginUser({ email, password, desk }) {
 }
 
 export function logoutUser() {
-    localStorage.removeItem(AUTH_KEY);
+    sessionStorage.removeItem(AUTH_KEY);
 }
