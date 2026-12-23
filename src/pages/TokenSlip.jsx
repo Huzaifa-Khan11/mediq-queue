@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router-dom';
-import { formatToken, loadData } from '../utils/queueStore';
+import { formatToken, getWaitEstimate, loadData } from '../utils/queueStore';
 
 export default function TokenSlip() {
     const { id } = useParams();
@@ -24,6 +24,8 @@ export default function TokenSlip() {
         hour: '2-digit',
         minute: '2-digit',
     });
+    const waitInfo = getWaitEstimate(token.id);
+    const slipCode = `MQ-${token.queue_date.replaceAll('-', '')}-${String(token.token_number).padStart(2, '0')}`;
 
     return (
         <>
@@ -68,9 +70,14 @@ export default function TokenSlip() {
                         <p className="text-xs text-slate-600">Walk-In Patient Token Slip</p>
                     </div>
 
-                    <div className="my-5">
+                    <div className="my-4">
+                        {token.is_priority && (
+                            <span className="mb-2 inline-block rounded bg-slate-900 px-2.5 py-0.5 text-[10px] font-bold tracking-widest text-white">
+                                ★ PRIORITY / URGENT ★
+                            </span>
+                        )}
                         <p className="text-xs uppercase tracking-widest text-slate-500">Token Number</p>
-                        <div className="my-2 text-6xl font-black text-slate-900">
+                        <div className="my-1 text-6xl font-black text-slate-900">
                             {formatToken(token.token_number)}
                         </div>
                     </div>
@@ -98,8 +105,20 @@ export default function TokenSlip() {
                         </div>
                     </div>
 
-                    <p className="mt-4 text-[11px] text-slate-600">
-                        Please wait in the lounge and watch the TV display for your token number.
+                    {token.status === 'waiting' && (
+                        <div className="mt-3 rounded border border-slate-300 bg-slate-100 p-2 text-xs">
+                            <p className="font-bold text-slate-800">
+                                Patients Ahead: {waitInfo.ahead}
+                            </p>
+                            <p className="text-[11px] text-slate-600">
+                                Est. Wait Time: ~{waitInfo.minutes === 0 ? 'Next in line' : `${waitInfo.minutes} mins`}
+                            </p>
+                        </div>
+                    )}
+
+                    <p className="mt-3 text-[11px] font-bold tracking-widest text-slate-700">{slipCode}</p>
+                    <p className="mt-2 text-[10px] text-slate-500">
+                        Please wait in the lounge and listen for your token announcement on TV.
                     </p>
                 </div>
             </div>

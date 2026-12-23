@@ -1,21 +1,28 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+    AlertTriangle,
     ArrowRight,
     CheckCircle2,
     Clock,
+    Download,
     Monitor,
+    Plus,
     Printer,
     RotateCcw,
     Search,
     Target,
+    Trash2,
     TrendingUp,
     Users,
 } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
 import {
+    addDoctor,
     callNextPatient,
     checkInPatient,
+    deleteDoctor,
+    exportTodayCsv,
     findPatientByPhone,
     formatToken,
     getNextTokenNumber,
@@ -23,6 +30,7 @@ import {
     loadData,
     resetDemoData,
     skipActiveOrNext,
+    sortWaitingQueue,
     timeAgo,
     toggleDoctorAvailability,
     updateTokenStatus,
@@ -40,8 +48,15 @@ export default function Dashboard() {
         age: '',
         gender: 'Male',
         doctorId: store.doctors[0]?.id ?? 1,
+        isPriority: false,
     });
     const [errors, setErrors] = useState({});
+
+    const [docForm, setDocForm] = useState({
+        name: '',
+        specialty: '',
+        room_number: '',
+    });
 
     const today = getTodayDate();
     const formattedToday = new Date().toLocaleDateString('en-US', {
@@ -68,8 +83,8 @@ export default function Dashboard() {
         .sort((a, b) => new Date(b.completed_at || b.created_at) - new Date(a.completed_at || a.created_at))
         .slice(0, 6);
 
-    const selectedDoctor = store.doctors.find((d) => d.id === Number(form.doctorId));
-    const nextTokenForSelected = getNextTokenNumber(form.doctorId);
+    const selectedDoctor = store.doctors.find((d) => d.id === Number(form.doctorId)) || store.doctors[0];
+    const nextTokenForSelected = selectedDoctor ? getNextTokenNumber(selectedDoctor.id) : 1;
 
     const handlePhoneChange = (value) => {
         const existing = findPatientByPhone(value);
@@ -98,22 +113,34 @@ export default function Dashboard() {
         }
 
         setErrors({});
-        const { token, patient } = checkInPatient(form);
+        const { token, patient } = checkInPatient({
+            ...form,
+            doctorId: selectedDoctor?.id ?? form.doctorId,
+        });
         refresh();
-        setFlash(`Token ${formatToken(token.token_number)} issued for ${patient.full_name}.`);
-        setForm((prev) => ({ ...prev, phone: '', fullName: '', age: '' }));
+        setFlash(
+            `Token ${formatToken(token.token_number)}${token.is_priority ? ' (URGENT)' : ''} issued for ${patient.full_name}.`
+        );
+        setForm((prev) => ({ ...prev, phone: '', fullName: '', age: '', isPriority: false }));
     };
 
-    const handleCallNext = (doctorId) => {
-        const msg = callNextPatient(doctorId);
+    const handleAddDoctor = (e) => {
+        e.preventDefault();
+        if (!docForm.name.trim() || !docForm.specialty.trim() || !docForm.room_number.trim()) return;
+        const created = addDoctor(docForm);
         refresh();
-        setFlash(msg);
+        setDocForm({ name: '', specialty: '', room_number: '' });
+        setFlash(`${created.name} (Room ${created.room_number}) added successfully.`);
     };
 
-    const handleSkip = (doctorId) => {
-        const msg = skipActiveOrNext(doctorId);
+    const handleDeleteDoctor = (doctor) => {
+        if (store.doctors.length <= 1) {
+            setFlash('At least 1 doctor must remain in the clinic.');
+            return;
+        }
+        deleteDoctor(doctor.id);
         refresh();
-        setFlash(msg);
+        setFlash(`${doctor.name} removed from active list.`);
     };
 
     const findPatient = (id) => store.patients.find((p) => p.id === id);
@@ -264,7 +291,7 @@ export default function Dashboard() {
                                                 Select Doctor
                                             </label>
                                             <select
-                                                value={form.doctorId}
+                                                value={selectedDoctor?.id ?? ''}
                                                 onChange={(e) => setForm({ ...form, doctorId: e.target.value })}
                                                 className="w-full rounded-lg border border-white/10 bg-[#0d0b18] px-3 py-2.5 text-sm text-white focus:border-purple-500 focus:outline-none"
                                             >
@@ -275,6 +302,19 @@ export default function Dashboard() {
                                                 ))}
                                             </select>
                                         </div>
+
+                                        <label className="flex cursor-pointer items-center justify-between rounded-lg border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5">
+                                            <span className="flex items-center gap-2 text-xs font-semibold text-rose-200">
+                                                <AlertTriangle className="h-4 w-4 text-rose-400" />
+                                                Emergency / Priority Patient
+                                            </span>
+                                            <input
+                                                type="checkbox"
+                                                checked={form.isPriority}
+                                                onChange={(e) => setForm({ ...form, isPriority: e.target.checked })}
+                                                className="h-4 w-4 accent-rose-500"
+                                            />
+                                        </label>
 
                                         <button
                                             type="submit"
@@ -305,7 +345,9 @@ export default function Dashboard() {
                                             const docTokens = todayTokens.filter((t) => t.doctor_id === doctor.id);
                                             const activeToken = docTokens.find((t) => t.status === 'with_doctor');
                                             const activePatient = activeToken ? findPatient(activeToken.patient_id) : null;
-                                            const waitingTokens = docTokens.filter((t) => t.status === 'waiting');
+                                            const waitingTokens = sortWaitingQueue(
+                                                docTokens.filter((t) => t.status === 'waiting')
+                                            );
                                             const slipTarget = activeToken || waitingTokens[0];
 
                                             return (
@@ -326,11 +368,17 @@ export default function Dashboard() {
                                                             <span
                                                                 className={`rounded-full px-3 py-1 text-[10px] font-bold tracking-wider ${
                                                                     activeToken
-                                                                        ? 'bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white shadow-[0_0_12px_rgba(217,70,239,0.5)]'
+                                                                        ? activeToken.is_priority
+                                                                            ? 'bg-gradient-to-r from-rose-600 to-fuchsia-600 text-white shadow-[0_0_12px_rgba(244,63,94,0.5)]'
+                                                                            : 'bg-gradient-to-r from-fuchsia-600 to-purple-600 text-white shadow-[0_0_12px_rgba(217,70,239,0.5)]'
                                                                         : 'border border-white/10 bg-white/5 text-slate-400'
                                                                 }`}
                                                             >
-                                                                {activeToken ? 'WITH DOCTOR' : 'READY'}
+                                                                {activeToken
+                                                                    ? activeToken.is_priority
+                                                                        ? 'URGENT'
+                                                                        : 'WITH DOCTOR'
+                                                                    : 'READY'}
                                                             </span>
                                                         </div>
 
@@ -350,9 +398,14 @@ export default function Dashboard() {
                                                                     waitingTokens.slice(0, 4).map((wt) => (
                                                                         <span
                                                                             key={wt.id}
-                                                                            className="rounded-full border border-white/10 bg-[#0d0b18] px-2.5 py-0.5 text-[11px] font-medium text-slate-300"
+                                                                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                                                                                wt.is_priority
+                                                                                    ? 'border-rose-500/50 bg-rose-500/20 text-rose-200'
+                                                                                    : 'border-white/10 bg-[#0d0b18] text-slate-300'
+                                                                            }`}
                                                                         >
                                                                             {formatToken(wt.token_number)}
+                                                                            {wt.is_priority ? '!' : ''}
                                                                         </span>
                                                                     ))
                                                                 ) : (
@@ -365,7 +418,10 @@ export default function Dashboard() {
                                                     <div className="mt-5 space-y-2">
                                                         <button
                                                             type="button"
-                                                            onClick={() => handleCallNext(doctor.id)}
+                                                            onClick={() => {
+                                                                setFlash(callNextPatient(doctor.id));
+                                                                refresh();
+                                                            }}
                                                             className="w-full rounded-lg bg-gradient-to-r from-violet-600 to-purple-500 py-2 text-xs font-bold tracking-wider text-white shadow-md shadow-purple-600/25 transition hover:from-violet-500 hover:to-purple-400"
                                                         >
                                                             CALL NEXT
@@ -389,7 +445,10 @@ export default function Dashboard() {
 
                                                             <button
                                                                 type="button"
-                                                                onClick={() => handleSkip(doctor.id)}
+                                                                onClick={() => {
+                                                                    setFlash(skipActiveOrNext(doctor.id));
+                                                                    refresh();
+                                                                }}
                                                                 className="rounded-lg border border-white/10 bg-[#1c1930] py-1.5 text-[11px] font-semibold text-slate-200 hover:border-rose-500/40 hover:text-rose-300"
                                                             >
                                                                 SKIP
@@ -404,7 +463,6 @@ export default function Dashboard() {
 
                                 <div className="rounded-2xl border border-white/10 bg-[#151324] p-5">
                                     <h3 className="mb-3 text-sm font-semibold text-slate-200">Recent Tokens</h3>
-
                                     <div className="overflow-x-auto">
                                         <table className="w-full text-left text-xs">
                                             <thead>
@@ -435,7 +493,7 @@ export default function Dashboard() {
                                                                 <td className="py-2.5">
                                                                     <span className="inline-flex items-center gap-2">
                                                                         <ArrowRight className="h-3 w-3 text-slate-500" />
-                                                                        {doc?.name}
+                                                                        {doc?.name || 'Doctor'}
                                                                     </span>
                                                                 </td>
                                                                 <td className="py-2.5 text-right text-slate-400">
@@ -455,36 +513,83 @@ export default function Dashboard() {
                 )}
 
                 {activeTab === 'doctors' && (
-                    <div className="rounded-2xl border border-white/10 bg-[#151324] p-6">
-                        <h3 className="text-base font-bold text-white">Doctors & Consultation Rooms</h3>
-                        <p className="mt-1 text-xs text-slate-400">Toggle doctor availability on TV Display.</p>
+                    <div className="space-y-6">
+                        <div className="rounded-2xl border border-purple-500/25 bg-[#151324] p-6">
+                            <h3 className="text-base font-bold text-white">Add New Doctor</h3>
+                            <form onSubmit={handleAddDoctor} className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-4">
+                                <input
+                                    type="text"
+                                    required
+                                    placeholder="Dr. Hamza Tariq"
+                                    value={docForm.name}
+                                    onChange={(e) => setDocForm({ ...docForm, name: e.target.value })}
+                                    className="rounded-lg border border-white/10 bg-[#0d0b18] px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
+                                />
+                                <input
+                                    type="text"
+                                    required
+                                    placeholder="Specialty (e.g. ENT)"
+                                    value={docForm.specialty}
+                                    onChange={(e) => setDocForm({ ...docForm, specialty: e.target.value })}
+                                    className="rounded-lg border border-white/10 bg-[#0d0b18] px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
+                                />
+                                <input
+                                    type="text"
+                                    required
+                                    placeholder="Room No (e.g. 4)"
+                                    value={docForm.room_number}
+                                    onChange={(e) => setDocForm({ ...docForm, room_number: e.target.value })}
+                                    className="rounded-lg border border-white/10 bg-[#0d0b18] px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:border-purple-500 focus:outline-none"
+                                />
+                                <button
+                                    type="submit"
+                                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-violet-600 to-purple-500 px-4 py-2.5 text-xs font-bold text-white"
+                                >
+                                    <Plus className="h-4 w-4" />
+                                    Add Doctor
+                                </button>
+                            </form>
+                        </div>
 
-                        <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
-                            {store.doctors.map((doc) => (
-                                <div key={doc.id} className="rounded-xl border border-white/10 bg-[#0d0b18] p-5">
-                                    <div className="flex items-center justify-between">
-                                        <span className="rounded-lg bg-purple-500/20 px-2.5 py-1 text-xs font-bold text-purple-300">
-                                            Room {doc.room_number}
-                                        </span>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                toggleDoctorAvailability(doc.id);
-                                                refresh();
-                                            }}
-                                            className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
-                                                doc.is_available
-                                                    ? 'bg-emerald-500/20 text-emerald-300'
-                                                    : 'bg-rose-500/20 text-rose-300'
-                                            }`}
-                                        >
-                                            {doc.is_available ? 'Available' : 'Unavailable'}
-                                        </button>
+                        <div className="rounded-2xl border border-white/10 bg-[#151324] p-6">
+                            <h3 className="text-base font-bold text-white">Doctors & Consultation Rooms</h3>
+                            <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
+                                {store.doctors.map((doc) => (
+                                    <div key={doc.id} className="rounded-xl border border-white/10 bg-[#0d0b18] p-5">
+                                        <div className="flex items-center justify-between">
+                                            <span className="rounded-lg bg-purple-500/20 px-2.5 py-1 text-xs font-bold text-purple-300">
+                                                Room {doc.room_number}
+                                            </span>
+                                            <div className="flex items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        toggleDoctorAvailability(doc.id);
+                                                        refresh();
+                                                    }}
+                                                    className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
+                                                        doc.is_available
+                                                            ? 'bg-emerald-500/20 text-emerald-300'
+                                                            : 'bg-rose-500/20 text-rose-300'
+                                                    }`}
+                                                >
+                                                    {doc.is_available ? 'Available' : 'Unavailable'}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDeleteDoctor(doc)}
+                                                    title="Remove Doctor"
+                                                    className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
+                                                >
+                                                    <Trash2 className="h-3.5 w-3.5" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <h4 className="mt-3 text-base font-bold text-white">{doc.name}</h4>
+                                        <p className="text-xs text-slate-400">{doc.specialty}</p>
                                     </div>
-                                    <h4 className="mt-3 text-base font-bold text-white">{doc.name}</h4>
-                                    <p className="text-xs text-slate-400">{doc.specialty}</p>
-                                </div>
-                            ))}
+                                ))}
+                            </div>
                         </div>
                     </div>
                 )}
@@ -522,23 +627,38 @@ export default function Dashboard() {
                                         .filter((t) => {
                                             const p = findPatient(t.patient_id);
                                             const q = historySearch.toLowerCase();
-                                            return (
-                                                !q ||
-                                                p?.full_name.toLowerCase().includes(q) ||
-                                                p?.phone.includes(q)
-                                            );
+                                            return !q || p?.full_name.toLowerCase().includes(q) || p?.phone.includes(q);
                                         })
                                         .map((t) => {
                                             const p = findPatient(t.patient_id);
                                             const d = findDoctor(t.doctor_id);
                                             return (
                                                 <tr key={t.id}>
-                                                    <td className="py-3 font-bold text-purple-300">{formatToken(t.token_number)}</td>
+                                                    <td className="py-3 font-bold text-purple-300">
+                                                        {formatToken(t.token_number)}{' '}
+                                                        {t.is_priority && (
+                                                            <span className="ml-1 rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] text-rose-300">
+                                                                URGENT
+                                                            </span>
+                                                        )}
+                                                    </td>
                                                     <td className="py-3 text-white">{p?.full_name}</td>
                                                     <td className="py-3 text-slate-400">{p?.phone}</td>
                                                     <td className="py-3 text-slate-300">{d?.name}</td>
                                                     <td className="py-3 capitalize text-slate-200">{t.status.replace('_', ' ')}</td>
                                                     <td className="space-x-2 py-3 text-right">
+                                                        {t.status === 'waiting' && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setFlash(updateTokenStatus(t.id, 'with_doctor'));
+                                                                    refresh();
+                                                                }}
+                                                                className="rounded bg-emerald-500/20 px-2.5 py-1 text-[11px] text-emerald-300"
+                                                            >
+                                                                Call Now
+                                                            </button>
+                                                        )}
                                                         {t.status === 'skipped' && (
                                                             <button
                                                                 type="button"
@@ -569,7 +689,21 @@ export default function Dashboard() {
 
                 {activeTab === 'reports' && (
                     <div className="rounded-2xl border border-white/10 bg-[#151324] p-6">
-                        <h3 className="text-base font-bold text-white">Daily Doctor Performance Summary</h3>
+                        <div className="flex flex-wrap items-center justify-between gap-4">
+                            <div>
+                                <h3 className="text-base font-bold text-white">Daily Doctor Performance Summary</h3>
+                                <p className="text-xs text-slate-400">Export full clinic report as Excel / CSV</p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={exportTodayCsv}
+                                className="inline-flex items-center gap-2 rounded-lg bg-gradient-to-r from-emerald-600 to-teal-500 px-4 py-2.5 text-xs font-bold text-white shadow-lg"
+                            >
+                                <Download className="h-4 w-4" />
+                                Download Excel / CSV Report
+                            </button>
+                        </div>
+
                         <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-3">
                             {store.doctors.map((doc) => {
                                 const docToks = todayTokens.filter((t) => t.doctor_id === doc.id);

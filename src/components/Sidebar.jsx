@@ -1,14 +1,16 @@
+import { useNavigate } from 'react-router-dom';
 import {
     BarChart3,
-    ChevronsUpDown,
     DoorOpen,
     History,
     LayoutDashboard,
+    LogOut,
     Plus,
     Settings,
     Stethoscope,
     Tv,
 } from 'lucide-react';
+import { getAuthUser, logoutUser } from '../utils/auth';
 
 const navItems = [
     { id: 'dashboard', label: 'DASHBOARD', icon: LayoutDashboard },
@@ -21,6 +23,14 @@ const navItems = [
 ];
 
 export default function Sidebar({ activeTab, setActiveTab }) {
+    const navigate = useNavigate();
+    const user = getAuthUser();
+
+    const handleLogout = () => {
+        logoutUser();
+        navigate('/login');
+    };
+
     return (
         <aside className="flex w-64 shrink-0 flex-col justify-between border-r border-white/10 bg-[#110f1d] p-4">
             <div>
@@ -29,9 +39,7 @@ export default function Sidebar({ activeTab, setActiveTab }) {
                         <Plus className="h-6 w-6 stroke-[3]" />
                     </div>
                     <div>
-                        <h1 className="text-base font-extrabold tracking-wide text-white">
-                            MEDIQ QUEUE
-                        </h1>
+                        <h1 className="text-base font-extrabold tracking-wide text-white">MEDIQ QUEUE</h1>
                         <p className="text-[11px] text-slate-400">Clinic Queue & Token System</p>
                     </div>
                 </div>
@@ -78,14 +86,24 @@ export default function Sidebar({ activeTab, setActiveTab }) {
             <div className="mt-6 flex items-center justify-between rounded-xl border border-white/10 bg-[#181528] px-3 py-2.5">
                 <div className="flex items-center gap-2.5">
                     <div className="flex h-8 w-8 items-center justify-center rounded-full border border-purple-400/40 bg-purple-500/20 text-xs font-bold text-purple-300">
-                        R
+                        {(user?.name || 'R')[0]}
                     </div>
                     <div>
-                        <p className="text-xs font-semibold text-white">Receptionist</p>
-                        <p className="text-[11px] text-slate-400">Desk 1</p>
+                        <p className="text-xs font-semibold text-white">{user?.name || 'Receptionist'}</p>
+                        <p className="text-[11px] text-slate-400">{user?.desk || 'Desk 1'}</p>
                     </div>
                 </div>
-                <ChevronsUpDown className="h-4 w-4 text-slate-500" />
+
+                {user && (
+                    <button
+                        type="button"
+                        onClick={handleLogout}
+                        title="Sign Out"
+                        className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/15 hover:text-rose-300"
+                    >
+                        <LogOut className="h-4 w-4" />
+                    </button>
+                )}
             </div>
         </aside>
     );
